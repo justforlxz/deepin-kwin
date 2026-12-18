@@ -258,30 +258,39 @@ void ShowDamageEffect::paintScreen(int mask, const QRegion &region, ScreenPaintD
 {
     effects->paintScreen(mask, region, data);
 
-    if (!m_active || (m_clientRecords.isEmpty() && m_decoRecords.isEmpty())) {
+    if (!m_active) {
         return;
     }
     const qreal scale = effects->renderTargetScale();
-    const QRegion clients = paintedRegion(m_clientRecords, scale);
-    const QRegion decorations = paintedRegion(m_decoRecords, scale);
-    m_clientRecords.clear();
-    m_decoRecords.clear();
-    const QRegion painted = clients | decorations;
-    if (painted.isEmpty()) {
-        return;
+    const auto now = std::chrono::steady_clock::now();
+    if (!m_clientRecords.isEmpty() || !m_decoRecords.isEmpty()) {
+        appendTrail(m_clientTrail, paintedRegion(m_clientRecords, scale), now);
+        appendTrail(m_decoTrail, paintedRegion(m_decoRecords, scale), now);
+        m_clientRecords.clear();
+        m_decoRecords.clear();
     }
-    if (effects->isOpenGLCompositing()) {
-        const QMatrix4x4 projection = data.projectionMatrix();
-        paintGL(projection, scale, clients, m_clientColor);
-        paintGL(projection, scale, decorations, m_decoColor);
-    } else if (effects->compositingType() == QPainterCompositing) {
-        paintQPainter(clients, m_clientColor);
-        paintQPainter(decorations, m_decoColor);
-    }
-    // The overlay covers exactly `painted` on screen now, and the records that produced it are
-    // gone: one repaint of that area is enough to get it erased, because that frame collects no
-    // damage of its own and therefore paints the area without an overlay.
-    effects->addRepaint(painted);
+    const QMatrix4x4 projection = data.projectionMatrix();
+    const auto paintTrail = [&](Trail &trail, const QColor &color) {
+        for (auto it = trail.begin(); it != trail.end();) {
+            const std::chrono::duration<qreal, std::milli> age = now - it->time;
+            if (age >= m_fadeDuration) {
+                effects->addRepaint(it->region);
+                it = trail.erase(it);
+                continue;
+            }
+            const qreal remaining = 1.0 - age.count() / m_fadeDuration.count();
+            QColor faded = color;
+            faded.setAlphaF(color.alphaF() * remaining);
+            if (effects->isOpenGLCompositing()) {
+                paintGL(projection, scale, it->region, faded);
+            } else if (effects->compositingType() == QPainterCompositing) {
+                paintQPainter(it->region, faded);
+            }
+            ++it;
+        }
+    };
+    paintTrail(m_clientTrail, m_clientColor);
+    paintTrail(m_decoTrail, m_decoColor);
 }
 
 void ShowDamageEffect::paintGL(const QMatrix4x4 &projection, qreal scale, const QRegion &region, const QColor &color)
@@ -337,9 +346,39 @@ void ShowDamageEffect::paintQPainter(const QRegion &region, const QColor &color)
     }
 }
 
+void ShowDamageEffect::appendTrail(Trail &trail, const QRegion &region, std::chrono::steady_clock::time_point now)
+{
+    if (region.isEmpty()) {
+        return;
+    }
+    // Fresh damage keeps the area at full alpha, so it restarts the fade where it overlaps an
+    // older record instead of stacking two translucent layers.
+    for (auto it = trail.begin(); it != trail.end();) {
+        it->region -= region;
+        if (it->region.isEmpty()) {
+            it = trail.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    trail.append(TrailRecord{region, now});
+}
+
 void ShowDamageEffect::postPaintScreen()
 {
     effects->postPaintScreen();
+    if (!m_active) {
+        return;
+    }
+    // Keep frames coming while records are fading, otherwise the fade would stall on the last
+    // painted alpha.
+    const auto repaint = [](const Trail &trail) {
+        for (const TrailRecord &record : trail) {
+            effects->addRepaint(record.region);
+        }
+    };
+    repaint(m_clientTrail);
+    repaint(m_decoTrail);
 }
 
 bool ShowDamageEffect::isActive() const
@@ -353,6 +392,8 @@ void ShowDamageEffect::toggle()
     if (!m_active) {
         m_clientRecords.clear();
         m_decoRecords.clear();
+        m_clientTrail.clear();
+        m_decoTrail.clear();
     }
     effects->addRepaintFull();
 }
