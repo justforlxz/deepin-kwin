@@ -154,6 +154,7 @@ private Q_SLOTS:
     void barFadeHandlesSameFrameReversal();
     void dragDeleteSwitchKeepsConsistency();
     void hoverHitIncludesCornerButtons();
+    void hoverHitMatchesScaledButtonsAcrossGap();
     void overlayButtonsSkipRetiring();
     void localCoordsOriginAndBarShiftY();
     void imageResourceCachesBySizeAndReleases();
@@ -201,25 +202,12 @@ void TestScene::hitRangeUsesCellNotCover()
     scene.setEntered(true);
     const QVector<QRectF> cells{QRectF(100, 400, 800, 300)};
     scene.model()->syncCellItems(cells, 705.0);
-    scene.setGridScrollTarget(0.0);
     scene.advance(600);
 
     QCOMPARE(scene.windowCells()->cellRectAt(0), cells[0]);
     QCOMPARE(scene.windowCells()->coverRectAt(0), coverFor(cells[0], 705.0));
     QVERIFY2(scene.windowCells()->coverRectAt(0).height() > scene.windowCells()->cellRectAt(0).height(),
              "this case requires cover to be taller than cell to be meaningful");
-
-    const auto before = gridState(scene);
-    scene.setGridScrollTarget(120.0);
-    expectDiff(before, gridState(scene), changes({
-                                             {"cell.0.cellRect", "100.00,520.00,800.00,300.00"},
-                                             {"cell.0.rect", "100.00,317.50,800.00,705.00"},
-                                             {"cell.0.targetRect", "100.00,317.50,800.00,705.00"},
-                                             {"cellRects.0", "100.00,520.00,800.00,300.00"},
-                                         }),
-               "10-scroll");
-    QCOMPARE(scene.windowCells()->cellRectAt(0), cells[0].translated(0, 120.0));
-    QCOMPARE(scene.windowCells()->coverRectAt(0), coverFor(cells[0].translated(0, 120.0), 705.0));
 }
 
 void TestScene::barSlotHitIncludesDeleteButton()
@@ -696,7 +684,6 @@ void TestScene::cancelPressDropsPendingClick()
     scene.setEntered(true);
     const QVector<QRectF> cells{QRectF(100, 400, 800, 300)};
     scene.model()->syncCellItems(cells, 705.0);
-    scene.setGridScrollTarget(0.0);
     scene.advance(600);
 
     QSignalSpy cellSpy(scene.windowCells(), &WindowCellControl::cellClicked);
@@ -732,7 +719,6 @@ void TestScene::windowCellCancelStopsActiveDrag()
     scene.setEntered(true);
     const QVector<QRectF> cells{QRectF(100, 400, 800, 300)};
     scene.model()->syncCellItems(cells, 705.0);
-    scene.setGridScrollTarget(0.0);
     scene.advance(600);
 
     QSignalSpy clickSpy(scene.windowCells(), &WindowCellControl::cellClicked);
@@ -855,7 +841,6 @@ void TestScene::windowOverlayCancelDropsButtonClick()
     const QVector<QRectF> sources{QRectF(0, 0, 1600, 900)};
     scene.model()->syncCellItems(cells, 300.0);
     scene.model()->syncWindows(wins, sources);
-    scene.setGridScrollTarget(0.0);
     scene.model()->setHoverCell(0);
     scene.syncWindowLayer();
     scene.advance(800);
@@ -895,7 +880,6 @@ void TestScene::windowOverlayTopClickEmitsTopOnly()
     const QVector<QRectF> sources{QRectF(0, 0, 1600, 900)};
     scene.model()->syncCellItems(cells, 300.0);
     scene.model()->syncWindows(wins, sources);
-    scene.setGridScrollTarget(0.0);
     scene.model()->setHoverCell(0);
     scene.syncWindowLayer();
     scene.advance(800);
@@ -1086,7 +1070,6 @@ void TestScene::overlayButtonsSkipRetiring()
     const QVector<QRectF> sources{QRectF(0, 0, 1600, 900)};
     scene.model()->syncCellItems(cells, 300.0);
     scene.model()->syncWindows(wins, sources);
-    scene.setGridScrollTarget(0.0);
     scene.model()->setHoverCell(0);
     scene.syncWindowLayer();
     scene.advance(800);
@@ -1263,7 +1246,6 @@ void TestScene::windowIconTargetsFollowNodesAndSnapshot()
 
     scene.model()->beginDrag(cells.at(0));
     scene.model()->setDragPlaceholder(0, true);
-    scene.setGridScrollTarget(0.0);
     scene.syncWindowLayer();
     scene.advance(800);
     targets = icons->iconTargets();
@@ -1584,7 +1566,6 @@ void TestScene::hoverHitIncludesCornerButtons()
     scene.syncWindowLayer();
 
     scene.advance(800);
-    scene.setGridScrollTarget(0.0);
     expectDiff(before, merge({gridState(scene), windowState(scene), sessionState(scene)}), changes({
                                                                                                {"cell.0.animating", "0"},
                                                                                                {"cell.0.cellRect", "100.00,400.00,800.00,300.00"},
@@ -1630,6 +1611,35 @@ void TestScene::hoverHitIncludesCornerButtons()
     const QPointF outside(cv.right() + 10, cv.top() - 10);
     QVERIFY(!scene.windowCells()->cellRectAt(0).contains(outside));
     QCOMPARE(scene.windowCells()->cellAt(outside), 0);
+}
+
+void TestScene::hoverHitMatchesScaledButtonsAcrossGap()
+{
+    SceneModel sceneModel;
+    GLScene scene;
+    scene.setModel(&sceneModel);
+    scene.model()->syncScreen(QPointF(0, 0), QSizeF(1920, 1080),
+                              QRectF(0, 0, 1920, 1080), QRectF(0, 0, 1920, 1080), {});
+    scene.model()->setOsScale(1.25);
+    scene.setEntered(true);
+    const QVector<QRectF> cells{QRectF(100, 400, 800, 300), QRectF(920, 400, 800, 300)};
+    const QVector<EffectWindow *> wins{reinterpret_cast<EffectWindow *>(0x6100),
+                                       reinterpret_cast<EffectWindow *>(0x6101)};
+    const QVector<QRectF> sources{QRectF(0, 0, 1600, 900), QRectF(0, 0, 1600, 900)};
+    scene.model()->syncCellItems(cells, 300.0);
+    scene.model()->syncWindows(wins, sources);
+    scene.syncWindowLayer();
+    scene.advance(800);
+
+    scene.model()->setHoverCell(-1);
+    QCOMPARE(scene.windowCells()->cellAt(QPointF(72, 410)), 0);
+
+    scene.model()->setHoverCell(0);
+    QCOMPARE(scene.windowCells()->cellAt(QPointF(926, 410)), 0);
+    QCOMPARE(scene.windowCells()->cellAt(QPointF(940, 500)), 1);
+
+    scene.model()->setHoverCell(1);
+    QCOMPARE(scene.windowCells()->cellAt(QPointF(895, 410)), 1);
 }
 
 void TestScene::dragDeleteSwitchKeepsConsistency()
@@ -1773,23 +1783,19 @@ void TestScene::gridOpsLeaveBarUntouched()
     s.build(*scene.model());
     const auto bar0 = barState(scene);
 
-    scene.setGridScrollTarget(120.0);
     scene.advance(600);
     QCOMPARE(scene.windowCells()->cellAt(scene.windowCells()->cellRectAt(0).center()), 0);
 
     scene.model()->beginDrag(scene.windowCells()->cellRectAt(0));
     scene.model()->setDragPlaceholder(0, true);
-    scene.setGridScrollTarget(120.0);
     scene.advance(600);
     scene.model()->setDragPlaceholder(-1, false);
     scene.model()->endDrag();
 
-    scene.setGridScrollTarget(120.0);
     scene.advance(600);
 
     scene.model()->syncCellItems({QRectF(550, 400, 800, 300)}, 705.0);
     scene.model()->syncWindows({s.wins[1]}, {s.sources[1]});
-    scene.setGridScrollTarget(0.0);
 
     scene.advance(800);
 
@@ -2093,7 +2099,6 @@ void TestScene::windowInGridCoverDerivesFromWindow()
     scene.model()->syncWindows(wins, sources);
     scene.syncWindowLayer();
     scene.advance(800);
-    scene.setGridScrollTarget(0.0);
 
     QCOMPARE(scene.windowItemLayer().nodes()[0].rect(), cells[0]);
     QCOMPARE(scene.windowCells()->coverRectAt(0), coverFor(cells[0], 705.0));
@@ -2111,7 +2116,6 @@ void TestScene::coverVisibilityFollowsRowHeight()
     scene.model()->syncCellItems(cells, rowHeight);
     scene.model()->syncWindows({reinterpret_cast<EffectWindow *>(0x9100), reinterpret_cast<EffectWindow *>(0x9101)},
                                {QRectF(0, 0, 1600, 900), QRectF(0, 0, 1600, 900)});
-    scene.setGridScrollTarget(0.0);
     scene.advance(800);
 
     QVERIFY2(scene.windowCells()->coverVisibleAt(0), "a thumbnail shorter than the row needs its cover");
@@ -2176,7 +2180,6 @@ void TestScene::placeholderHidesWindowCoverAndOverlay()
     // the cell must leave nothing of its own (cover included) behind the lifted thumbnail.
     scene.model()->beginDrag(cells.at(0));
     scene.model()->setDragPlaceholder(0, true);
-    scene.setGridScrollTarget(0.0);
     scene.syncWindowLayer();
     scene.advance(800);
 

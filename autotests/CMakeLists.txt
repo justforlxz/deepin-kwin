@@ -322,3 +322,25 @@ target_link_libraries(testSnowSettings
 )
 add_test(NAME kwin-testSnowSettings COMMAND testSnowSettings)
 ecm_mark_as_test(testSnowSettings)
+
+########################################################
+# Test Xwayland display name parsing and socket selection
+########################################################
+add_executable(testXwaylandDisplay test_xwayland_display.cpp)
+target_link_libraries(testXwaylandDisplay
+    Qt${QT_MAJOR_VERSION}::Test
+    KWinXwaylandCommon
+)
+add_test(NAME kwin-testXwaylandDisplay COMMAND testXwaylandDisplay)
+ecm_mark_as_test(testXwaylandDisplay)
+
+########################################################
+# Test virtual backend dmabuf creation
+########################################################
+add_executable(testVirtualBackendDmabuf test_virtual_backend_dmabuf.cpp)
+target_link_libraries(testVirtualBackendDmabuf
+    Qt${QT_MAJOR_VERSION}::Test
+    kwin
+)
+add_test(NAME kwin-testVirtualBackendDmabuf COMMAND testVirtualBackendDmabuf)
+ecm_mark_as_test(testVirtualBackendDmabuf)
